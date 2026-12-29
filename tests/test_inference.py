@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from wildlife_tools.data import FeatureDataset
 from wildlife_tools.inference import KnnClassifier, TopkClassifier
 
 
@@ -127,3 +128,12 @@ def test_topk_single_query_single_database():
     np.testing.assert_array_equal(preds, expected_preds)
     np.testing.assert_array_almost_equal(scores, expected_scores)
     np.testing.assert_array_equal(idx, expected_idx)
+
+
+def test_classifiers_with_dataset_labels(dataset):
+    # Both classifiers index labels with a 2D array of nearest neighbors.
+    features = FeatureDataset(np.eye(len(dataset)), dataset.metadata)
+    similarity = np.array([[0.1, 0.2, 0.4, 0.3], [0.4, 0.3, 0.1, 0.2]])
+    for labels in (dataset.labels_string, features.labels_string):
+        np.testing.assert_array_equal(KnnClassifier(labels)(similarity), ["b", "a"])
+        np.testing.assert_array_equal(TopkClassifier(labels, k=2)(similarity), [["b", "a"], ["a", "b"]])

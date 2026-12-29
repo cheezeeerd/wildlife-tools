@@ -51,7 +51,7 @@ class ImageDataset:
 
     @property
     def labels_string(self):
-        return self.metadata[self.col_label].astype(str).values
+        return self.metadata[self.col_label].astype(str).to_numpy()
 
     @property
     def num_classes(self):
@@ -270,7 +270,7 @@ class FeatureDataset:
 
     @property
     def labels_string(self):
-        return self.metadata[self.col_label].astype(str).values
+        return self.metadata[self.col_label].astype(str).to_numpy()
 
     def __getitem__(self, idx: int):
         if self.load_label:
