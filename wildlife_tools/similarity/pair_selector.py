@@ -49,6 +49,7 @@ class IgnoreMaskProvider(ABC):
 class MetadataIgnoreMask(IgnoreMaskProvider):
     """
     Computes a boolean ignore mask from matching metadata columns.
+    Rows and columns follow the order of the two frames regardless of their index labels.
 
     Pairs are ignored if any `cols_equal` column has the same value in both datasets, or if any
     `cols_unequal` column has different values in both datasets.
@@ -71,8 +72,8 @@ class MetadataIgnoreMask(IgnoreMaskProvider):
         for col in self.cols_equal:
             if col not in df1.columns or col not in df2.columns:
                 continue
-            s1 = df1[col]
-            s2 = df2[col]
+            s1 = df1[col].reset_index(drop=True)
+            s2 = df2[col].reset_index(drop=True)
             if self.ignore_unknown and col == "identity":
                 s1 = s1[s1 != "unknown"]
                 s2 = s2[s2 != "unknown"]
@@ -90,8 +91,8 @@ class MetadataIgnoreMask(IgnoreMaskProvider):
         for col in self.cols_unequal:
             if col not in df1.columns or col not in df2.columns:
                 continue
-            s1 = df1[col]
-            s2 = df2[col]
+            s1 = df1[col].reset_index(drop=True)
+            s2 = df2[col].reset_index(drop=True)
             if self.ignore_unknown and col == "identity":
                 s1 = s1[s1 != "unknown"]
                 s2 = s2[s2 != "unknown"]
