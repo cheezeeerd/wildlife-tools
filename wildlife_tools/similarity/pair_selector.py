@@ -31,7 +31,10 @@ class TopkPairSelector(PairSelector):
         dataset1: ImageDataset,
         B: int,
     ) -> np.ndarray:
-        _, idx1 = torch.topk(torch.tensor(similarity_priority), min(B, similarity_priority.shape[1]))
+        # Unscored pairs (NaN) must not displace a measured score from the shortlist.
+        priority = torch.tensor(similarity_priority)
+        priority.nan_to_num_(nan=-torch.inf, posinf=torch.inf, neginf=-torch.inf)
+        _, idx1 = torch.topk(priority, min(B, similarity_priority.shape[1]))
         idx0 = np.indices(idx1.numpy().shape)[0]
         idx_keep = similarity_priority[idx0.flatten(), idx1.flatten()] > -np.inf
         grid_indices = np.stack([idx0.flatten(), idx1.flatten()]).T[idx_keep]
