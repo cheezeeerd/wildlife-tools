@@ -26,6 +26,7 @@ class PairDataset(torch.utils.data.IterableDataset):
         dataset1: Dataset for second of the pair.
         pairs: list of 2-tuples with indexes. If provided, iterate only over those pairs.
         load_all: If True, all elements from datasets are used. If False, only first element is used.
+        mask: Optional boolean mask selecting pairs in iteration order.
 
 
     Example:
@@ -38,15 +39,18 @@ class PairDataset(torch.utils.data.IterableDataset):
         >>> (0, 'x', 1, 'b')
     """
 
-    def __init__(self, dataset0, dataset1, pairs=None, load_all=False):
+    def __init__(self, dataset0, dataset1, pairs=None, load_all=False, mask=None):
         super().__init__()
         self.dataset0 = dataset0
         self.dataset1 = dataset1
         self.pairs = pairs
         self.load_all = load_all
+        self.mask = mask
 
     def __len__(self):
         """Number of pairs in dataset."""
+        if self.mask is not None:
+            return np.count_nonzero(self.mask)
         if self.pairs is None:
             return len(self.dataset0) * len(self.dataset1)
         else:
@@ -57,11 +61,20 @@ class PairDataset(torch.utils.data.IterableDataset):
         """Indicates max possible value of the idx0 and idx1 indexes."""
         return len(self.dataset0), len(self.dataset1)
 
-    def __iter__(self):
+    def iter_pairs(self):
+        """Iterate over pair indices without loading either dataset."""
         if self.pairs is None:
             iterator = itertools.product(range(len(self.dataset0)), range(len(self.dataset1)))
+        elif isinstance(self.pairs, np.ndarray) and self.pairs.ndim == 2:
+            iterator = zip(*self.pairs.T)
         else:
-            iterator = self.pairs
+            iterator = iter(self.pairs)
+        if self.mask is not None:
+            iterator = itertools.compress(iterator, self.mask)
+        return iterator
+
+    def __iter__(self):
+        iterator = self.iter_pairs()
 
         # Get Worker specific iterator
         worker = torch.utils.data.get_worker_info()
@@ -163,20 +176,27 @@ class MatchPairs(CacheMixin, ModelMixin, Matcher[FeatureDataset | ImageDataset])
         pairs: np.ndarray | None = None,
     ) -> Any:
         assert self.cache_path is not None
-        if pairs is None:
-            pair_list = list(itertools.product(range(len(query)), range(len(database))))
-        else:
-            pair_list = [(int(i0), int(i1)) for i0, i1 in pairs]
+        if isinstance(pairs, np.ndarray):
+            pairs = pairs.astype(np.intp, copy=False)
+        elif pairs is not None:
+            pairs = [(int(i0), int(i1)) for i0, i1 in pairs]
+        requested = PairDataset(query, database, pairs=pairs)
         keys0 = [self.get_key(query, i) for i in range(len(query))]
         keys1 = [self.get_key(database, i) for i in range(len(database))]
 
         with self._open_env() as env:
-            with env.begin() as txn:
-                missing = [(i0, i1) for i0, i1 in pair_list if txn.get(self.get_pair_key(keys0[i0], keys1[i1])) is None]
+            # Keep one flag per pair instead of materializing the full grid and a list of misses.
+            with env.begin(buffers=True) as txn:
+                missing = np.fromiter(
+                    (txn.get(self.get_pair_key(keys0[i0], keys1[i1])) is None for i0, i1 in requested.iter_pairs()),
+                    dtype=bool,
+                    count=len(requested),
+                )
 
-            if missing:
+            if missing.any():
+                to_match = PairDataset(query, database, pairs=pairs, mask=missing)
                 with self.model_on_device():
-                    for matches in self._iter_matches(PairDataset(query, database, pairs=missing)):
+                    for matches in self._iter_matches(to_match):
                         with env.begin(write=True) as txn:
                             for m in matches:
                                 i0, i1 = m.pop("idx0"), m.pop("idx1")
@@ -189,11 +209,11 @@ class MatchPairs(CacheMixin, ModelMixin, Matcher[FeatureDataset | ImageDataset])
 
             self.collector.init_store(grid_shape=(len(query), len(database)))
             with env.begin() as txn:
-                for i0, i1 in pair_list:
+                for i0, i1 in requested.iter_pairs():
                     val = txn.get(self.get_pair_key(keys0[i0], keys1[i1]))
                     assert val is not None
                     m = pickle.loads(val)
-                    self.collector.add([m | {"idx0": i0, "idx1": i1}])
+                    self.collector.add([m | {"idx0": int(i0), "idx1": int(i1)}])
 
         return self.collector.process_results()
 

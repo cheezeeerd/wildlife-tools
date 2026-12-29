@@ -71,6 +71,8 @@ extractor = DeepFeatures.lazy_load(
 
 ### Matching
 
+The matcher uses one boolean per requested pair to track missing matches. For a full grid, it generates the pair indices as needed. The collector may still allocate a full score matrix.
+
 ```Python
 from wildlife_tools.similarity import MatchLightGlue
 

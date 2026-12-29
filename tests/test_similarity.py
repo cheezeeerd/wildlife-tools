@@ -2,7 +2,8 @@ import numpy as np
 import pytest
 
 from wildlife_tools.data import ImageDataset
-from wildlife_tools.similarity import CollectCountsRansac, CosineSimilarity, MatchLOFTR
+from wildlife_tools.similarity import CollectAll, CollectCountsRansac, CosineSimilarity, MatchLOFTR
+from wildlife_tools.similarity.pairwise.base import PairDataset
 from wildlife_tools.similarity.pairwise.collectors import Collector
 
 
@@ -29,6 +30,16 @@ def test_match_loftr(dataset_loftr):
     assert output.shape == (4, 4)
 
 
+@pytest.mark.parametrize("pairs", [None, np.array([[1, 0], [0, 1], [1, 1], [0, 1]])])
+def test_pair_dataset_mask(pairs):
+    query = ["a", "b"]
+    database = ["c", "d"]
+    all_pairs = list(PairDataset(query, database, pairs))
+    dataset = PairDataset(query, database, pairs, mask=np.array([False, True, False, True]))
+    assert len(dataset) == 2
+    assert list(dataset) == [all_pairs[1], all_pairs[3]]
+
+
 def test_match_loftr_cached(dataset_loftr, cache_dir):
     output = MatchLOFTR(batch_size=2, device="cpu")(dataset_loftr, dataset_loftr)
 
@@ -50,6 +61,11 @@ def test_match_loftr_cached(dataset_loftr, cache_dir):
     )
     output_reordered = similarity(dataset_loftr, dataset_reordered)
     assert np.array_equal(output[:, order], output_reordered, equal_nan=True)
+
+    similarity.collector = CollectAll()
+    pairs = np.array([[3, 1], [0, 0], [3, 1]])
+    matches = similarity(dataset_loftr, dataset_loftr, pairs=pairs)
+    assert [(m["idx0"], m["idx1"]) for m in matches] == list(map(tuple, pairs))
 
     similarity.collector = CollectCountsRansac()
     output_ransac = similarity(dataset_loftr, dataset_loftr)
