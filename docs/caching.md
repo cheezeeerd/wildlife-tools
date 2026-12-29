@@ -23,6 +23,7 @@ Caching is disabled by default. It is enabled by setting `cache_path`.
 - **Use a separate cache for each dataset.** Entries are identified only by `image_id`, which is unique within a dataset but not across datasets. Subsets of the same dataset (such as query and database) can share a cache. A simple way to follow this rule is to include the dataset name in `cache_path` (for example `cache/<dataset>/<model>`).
 - **Use one `cache_path` for each configuration.** For example, ALIKED and DISK features need separate caches, as do LightGlue matchers for different features.
 - **Encode everything not detected automatically in `config_tag`.** The config check does not cover the image transform. For deep feature extractors, it also does not cover the model, and for matchers, it does not cover the feature extractor that produced the input features. Use `config_tag` to describe them (for example `"resize512"`, `"megadescriptor-L-384_resize384"` or `"aliked_resize512"`). Changing them then requires changing the tag, which in turn requires a new `cache_path`.
+- **Start a fresh cache when a crop changes.** If you previously used `bbox_mask`, `bbox_hide` or `crop_black`, use new feature and match cache paths for the corrected crops. The cache keys use image IDs and cannot tell that the pixels have changed.
 
 ## Examples
 

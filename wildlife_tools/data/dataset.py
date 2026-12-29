@@ -180,47 +180,24 @@ class WildlifeDataset(ImageDataset):
             if not np.any(pd.isnull(bbox)):
                 img = img.crop((bbox[0], bbox[1], bbox[0] + bbox[2], bbox[1] + bbox[3]))
 
-        # Mask background using segmentation mask and crop to bounding box.
-        elif self.img_load == "bbox_mask":
+        # Both views use the object's extent, even when the object itself is hidden.
+        elif self.img_load in ["bbox_mask", "bbox_hide"]:
             if not np.any(pd.isnull(segmentation)):
-                mask = mask_coco.decode(segmentation).astype("bool")
-                img = Image.fromarray(img * mask[..., np.newaxis])
-                y_nonzero, x_nonzero, _ = np.nonzero(img)
-                img = img.crop(
-                    (
-                        np.min(x_nonzero),
-                        np.min(y_nonzero),
-                        np.max(x_nonzero),
-                        np.max(y_nonzero),
-                    )
-                )
-
-        # Hide object using segmentation mask and crop to bounding box.
-        elif self.img_load == "bbox_hide":
-            if not np.any(pd.isnull(segmentation)):
-                mask = mask_coco.decode(segmentation).astype("bool")
-                img = Image.fromarray(img * ~mask[..., np.newaxis])
-                y_nonzero, x_nonzero, _ = np.nonzero(img)
-                img = img.crop(
-                    (
-                        np.min(x_nonzero),
-                        np.min(y_nonzero),
-                        np.max(x_nonzero),
-                        np.max(y_nonzero),
-                    )
-                )
+                if tuple(segmentation["size"]) != (img.height, img.width):
+                    raise ValueError("Segmentation and image must have the same dimensions.")
+                x, y, w, h = mask_coco.toBbox(segmentation).astype(int)
+                if w and h:
+                    mask = mask_coco.decode(segmentation)[y : y + h, x : x + w].astype(bool)
+                    if self.img_load == "bbox_hide":
+                        mask = ~mask
+                    img = img.crop((x, y, x + w, y + h))
+                    img = Image.fromarray(np.asarray(img) * mask[..., np.newaxis])
 
         # Crop black background around images
         elif self.img_load == "crop_black":
-            y_nonzero, x_nonzero, _ = np.nonzero(img)
-            img = img.crop(
-                (
-                    np.min(x_nonzero),
-                    np.min(y_nonzero),
-                    np.max(x_nonzero),
-                    np.max(y_nonzero),
-                )
-            )
+            bbox = img.getbbox()
+            if bbox is not None:
+                img = img.crop(bbox)
 
         else:
             raise ValueError(f"Invalid img_load argument: {self.img_load}")
