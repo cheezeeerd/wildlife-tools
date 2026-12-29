@@ -48,6 +48,11 @@ class KnnClassifier:
         preds = np.array(preds)
         scores = scores.numpy()
 
+        # A single labeled neighbor already provides the winning label and score.
+        if self.k == 1 and len(preds) and not pd.isna(preds).any():
+            preds = np.asarray(list(preds[:, 0]))
+            return (preds, scores[:, 0]) if self.return_scores else preds
+
         # Aggregate k nearest neighbors
         data = []
         for pred, score in zip(preds, scores):
