@@ -93,7 +93,7 @@ class TopkClassifier:
 
     def __call__(self, similarity: np.ndarray) -> np.ndarray | tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
-        Predicts the top k labels for each query based on the similarity matrix.
+        Predicts up to k distinct labels per query, keeping the best match for each label.
 
         Args:
             similarity (np.ndarray): A 2D similarity matrix with `n_query` x `n_database` shape
@@ -113,25 +113,27 @@ class TopkClassifier:
         # Get ranked predictions, scores, and database index.
         similarity = torch.tensor(similarity, dtype=torch.float32)
         scores, idx = similarity.topk(k=similarity.shape[1], dim=1)
-        preds = self.database_labels[idx.numpy()]
-
-        preds = np.array(preds)
         scores = scores.numpy()
         idx = idx.numpy()
 
-        # Collect data for first label occurrence
+        # Gather one row of labels at a time and stop at k distinct identities.
+        # Keep the full ranking because several high-scoring images can share a label.
         data = []
-        for j, row in enumerate(preds):
+        for j, row in enumerate(idx):
             data_row = []
             visited = set()
-            for i, value in enumerate(row):
+            for i, value in enumerate(self.database_labels[row]):
                 if value not in visited:
                     visited.add(value)
-                    data_row.append((value, scores[j, i], idx[j, i]))
+                    data_row.append((value, scores[j, i], row[i]))
+                    if len(data_row) == self.k:
+                        break
             data.append(list(zip(*data_row)))
 
         preds, scores, idx = list(zip(*data))
-        preds = np.array(preds)[:, : self.k]
+        # Infer the label dtype from the whole gallery, including long strings outside the shortlist.
+        label_dtype = np.asarray(list(self.database_labels)).dtype
+        preds = np.array(preds, dtype=label_dtype)[:, : self.k]
         scores = np.array(scores)[:, : self.k]
         idx = np.array(idx)[:, : self.k]
 

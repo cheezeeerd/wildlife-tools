@@ -97,6 +97,18 @@ def test_topk_with_scores_k3(database_labels, similarity):
     np.testing.assert_array_almost_equal(scores, expected_scores)
 
 
+def test_topk_keeps_the_best_image_for_each_label():
+    labels = np.array(["A", "B", "A", "C", "another identity"])
+    similarity = np.array([[0.8, 0.7, 0.9, 0.6, 0.1], [0.9, 0.1, 0.8, 0.7, 0.6]])
+
+    preds, scores, idx = TopkClassifier(labels, k=2, return_all=True)(similarity)
+
+    np.testing.assert_array_equal(preds, [["A", "B"], ["A", "C"]])
+    assert preds.dtype == labels.dtype
+    np.testing.assert_allclose(scores, [[0.9, 0.7], [0.9, 0.7]])
+    np.testing.assert_array_equal(idx, [[2, 1], [0, 3]])
+
+
 def test_topk_large_k(database_labels, similarity):
     classifier = TopkClassifier(database_labels, k=10, return_all=False)
     preds = classifier(similarity)
