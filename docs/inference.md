@@ -80,6 +80,12 @@ predictions = classifier(similarity)
 accuracy = np.mean(dataset_query.labels_string == predictions)
 ```
 
+On a shortlist, `KnnClassifier` counts up to `k` scored neighbors. Missing scores
+(`NaN` or `-inf`) don't vote. If a query has no scored neighbors it raises `ValueError`.
+For a ranked list with gaps, use `TopkClassifier(..., return_all=True)` and keep
+the labels and indices where `scores > -np.inf`. The labels-only call raises
+`ValueError` if it would include an unscored prediction.
+
 ## Feature extractors
 
 There are additional ways to extract features from images. Feature extractors, implemented as classes, can be created with specific arguments that define the extraction properties. After instantiation, the extractor functions as a callable, requiring only a single argument — the `WildlifeDataset` instance. The specific output type and shape vary based on the chosen feature extractor.

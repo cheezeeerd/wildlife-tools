@@ -5,6 +5,12 @@ import pandas as pd
 import torch
 
 
+def _ranking_scores(similarity: np.ndarray) -> torch.Tensor:
+    # Pairwise collectors leave unscored entries as NaN. WildFusion uses -inf.
+    scores = torch.tensor(similarity, dtype=torch.float32)
+    return scores.nan_to_num_(nan=-torch.inf, posinf=torch.inf, neginf=-torch.inf)
+
+
 class KnnClassifier:
     """
     Predict query label as k labels of nearest matches in the database.
@@ -25,6 +31,7 @@ class KnnClassifier:
     def __call__(self, similarity: np.ndarray) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
         """
         Predicts the label for each query based on the k nearest matches in the database.
+        Only scored neighbors vote. A query without a scored neighbor raises ValueError.
 
         Args:
             similarity (np.ndarray): A 2D similarity matrix with `n_query` x `n_database` shape.
@@ -41,16 +48,22 @@ class KnnClassifier:
         """
 
         # Get ranked predictions and scores.
-        similarity = torch.tensor(similarity, dtype=torch.float32)
+        similarity = _ranking_scores(similarity)
         scores, idx = similarity.topk(k=self.k, dim=1)
         preds = self.database_labels[idx.numpy()]
 
         preds = np.array(preds)
         scores = scores.numpy()
+        counts_scored = (scores > -np.inf).sum(axis=1)
+        missing = np.flatnonzero(counts_scored == 0)
+        if len(missing):
+            raise ValueError(f"No scored neighbors for query {missing[0]}.")
 
         # Aggregate k nearest neighbors
         data = []
-        for pred, score in zip(preds, scores):
+        for pred, score, n in zip(preds, scores, counts_scored):
+            pred = pred[:n]
+            score = score[:n]
             vals, counts = np.unique(pred, return_counts=True)
             winners = vals[counts.max() == counts]
 
@@ -107,11 +120,12 @@ class TopkClassifier:
 
                 - preds (np.ndarray): The top k predicted labels for each query.
                 - scores (np.ndarray): The similarity scores corresponding to the top k predictions.
+                  Unscored positions have a score of -inf and require return_all=True.
                 - idx (np.ndarray): The indices of the database entries corresponding to the top k predictions.
         """
 
         # Get ranked predictions, scores, and database index.
-        similarity = torch.tensor(similarity, dtype=torch.float32)
+        similarity = _ranking_scores(similarity)
         scores, idx = similarity.topk(k=similarity.shape[1], dim=1)
         preds = self.database_labels[idx.numpy()]
 
@@ -137,5 +151,6 @@ class TopkClassifier:
 
         if self.return_all:
             return preds, scores, idx
-        else:
-            return preds
+        if np.isneginf(scores).any():
+            raise ValueError("Some predictions have no score. Use return_all=True to filter them by score.")
+        return preds
